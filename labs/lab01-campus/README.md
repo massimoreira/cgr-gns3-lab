@@ -1,8 +1,8 @@
 # Lab 01 — Enterprise campus network
 
 **Topics:** VLANs, access and trunk ports, LACP bonds, spanning tree, SVIs and inter-VLAN
-routing, DHCP (server and relay), OSPF or IS-IS between the pods, default route,
-summarisation, and configuring the network by model-driven automation (YAML / RESTCONF).
+routing, DHCP (server and relay), one IGP (OSPF or IS-IS), default route,
+summarisation of the VLAN networks, and configuring the network by model-driven automation (YAML / RESTCONF).
 
 ![Lab 01 topology](figure.png)
 
@@ -55,12 +55,19 @@ Cabling (port = port on both ends unless noted):
 
 ## Two access scenarios
 
-Configure **both** variations and deliver the configuration of every device for each. Only the
-access and distribution switches differ; the rest of the network can keep the same configuration.
+Configure **both** scenarios and deliver the configuration of every device for each. The two
+scenarios differ **only in where the VLANs are placed** (which access switch has hosts of which
+VLAN). Everything else — the requirements below, the routing protocol you chose, the
+summarisation, the default route, DHCP — is the same in both. Only the access and distribution
+switches change; the core, BorderRouter and datacenter keep the same configuration.
 
 * **Scenario 1 — end-to-end VLANs.** Two access VLANs (**2** and **3**), both with hosts on
-  Access1 *and* Access2. The links between access and distribution switches must be layer 2.
+  Access1 *and* Access2. Because each VLAN spans both access switches, the access–distribution
+  links are layer-2 trunks.
 * **Scenario 2 — local VLANs.** VLAN 2 exists only on Access1 and VLAN 3 only on Access2.
+  Each access switch only needs its own VLAN, so you may keep layer-2 links (trunks carrying only
+  that VLAN) or make the access–distribution links layer 3 (gateway on the access switch) —
+  your choice; explain it.
 
 Tip: build each scenario as its own project so you keep both:
 `build labs/lab01-campus --name campus-scenario1` and `… --name campus-scenario2`.
@@ -71,29 +78,53 @@ Tip: build each scenario as its own project so you keep both:
    are access ports of the right VLAN (scenario 1: VLAN 2 and 3 on both access switches;
    scenario 2: VLAN 2 only on Access1, VLAN 3 only on Access2).
 2. The links between each access switch and each distribution switch are **bundled** (LACP
-   bond — "EtherChannel"), as trunks or as layer-3 links depending on the scenario.
-3. Use an addressing scheme based on subnets of **10.8.0.0/16**. Choose contiguous subnets for
-   the VLANs of the pod so they can be summarised.
-4. The distribution switches hold the **SVIs** (gateways) of the VLANs and route between them.
-   In scenario 1 choose sensible **root bridges** for the VLANs.
-5. **DHCP:** the user hosts get their addresses by DHCP. Run the DHCP server on the
-   **datacenter side** (DatacenterRack or a spine router) and configure **DHCP relay** on the
-   switches that hold the SVIs. Check the leases on the server.
-6. At least the distribution and core layers work at layer 3 with a link-state IGP:
-   **single-area OSPF** (Part A) — and, as an alternative, **IS-IS** (Part B).
-7. The distribution switches **summarise** the VLAN subnets of the pod towards the core.
+   bond — "EtherChannel"): trunks in scenario 1; trunks or layer-3 links in scenario 2.
+3. Use an addressing scheme based on subnets of **10.8.0.0/16**. Choose **contiguous** subnets
+   for the VLANs of the pod (e.g. 10.8.2.0/24 and 10.8.3.0/24) so that they can be summarised
+   into one prefix (10.8.2.0/23).
+4. The switches where layer 2 ends hold the **SVIs** (gateways) of the VLANs and route between
+   them: the distribution switches in scenario 1 (and in scenario 2 if you keep layer 2 up to
+   them). With layer 2 up to the distribution switches, choose sensible **root bridges**.
+5. **DHCP:** the user hosts get their addresses by DHCP. **You choose where the DHCP server
+   runs** — every router and switch of the lab has the ISC DHCP server and relay, so it can be a
+   distribution switch, a spine router, the DatacenterRack, …. If the server is not on the switch
+   that holds a VLAN's SVI, configure **DHCP relay** on that switch. Explain your choice and check
+   the leases on the server.
+6. The distribution and core layers (and the datacenter and the border router) route with **one**
+   link-state IGP: **OSPF or IS-IS — you choose, only one is required** (see *Routing* below).
+   Do **not** run OSPF and IS-IS at the same time on the same network.
+7. **Summarise the VLAN networks:** the core (the spine routers) must learn **one summary prefix**
+   for the VLAN subnets of the pod (e.g. 10.8.2.0/23), **not** the individual /24s. Check it with
+   `show ip route` on a spine router.
 8. BorderRouter injects a **default route**, so that any traffic to unknown destinations goes
    to it. The Internet host must be reachable from all VLANs via that default route.
 9. The server in the datacenter must be reachable from both VLANs.
 
-### Part A — OSPF
-Single-area OSPF in the distribution/core (and datacenter) part. For the summarisation in a
-single area, remember that `area … range` only works on an ABR — decide how to obtain it
-(e.g. make the pod a separate area, or summarise redistributed routes).
+### Part A — Routing: OSPF **or** IS-IS (choose one)
 
-### Part B — IS-IS instead of OSPF
-Replace OSPF by IS-IS (one level-2 domain, or level-1 pods with level-1-2 distribution
-switches). Compare the routing tables, the default route and the summarisation with Part A.
+Use **one** of the two protocols, in both scenarios. How to obtain the summary of the VLAN
+networks (requirement 7) depends on the protocol:
+
+* **OSPF.** The summary is made with `area … range`, which only works on an **ABR**. So use two
+  areas: the core, datacenter and border in **area 0**, the pod's VLAN networks (the SVIs, and in
+  scenario 2 also the access–distribution links) in another area, e.g. **area 1**. The
+  distribution switches then have interfaces in both areas — they are the ABRs — and summarise
+  with `area 1 range 10.8.2.0/23`.
+* **IS-IS.** There is no `area … range`. Use one level-2 domain and, on the distribution
+  switches, announce the summary as a static route to "nowhere" redistributed into IS-IS, keeping
+  the individual /24s out of IS-IS:
+  `ip route 10.8.2.0/23 blackhole` + `router isis CGR` / `redistribute ipv4 static level-2`.
+  In scenario 2 with layer-3 access links, the access switches run IS-IS too: make the pod
+  level-1 (access switches `level-1`, distribution switches `level-1-2`, all four with the pod's
+  own area in their NET, e.g. 49.0002)
+  so the /24s stay inside the pod, and announce only the summary into level 2.
+
+The syntax of both is in the [cheat sheet](../CHEATSHEET.md).
+
+### Part B — the other protocol (optional)
+If you want to compare, configure the **other** protocol too — in a **separate copy** of the
+project (e.g. `--name campus-scenario1-isis`), never together with the first one. Compare the
+routing tables, the default route and the summarisation.
 
 ### Part C — The same network by automation
 Describe **one scenario** of the access pod (Access1, Access2, Distribution1, Distribution2) as
@@ -157,6 +188,13 @@ Hosts: the user hosts run a DHCP client on eth1 at start-up; to ask again, run
 ## What to deliver
 
 The configuration of every device for scenario 1 and scenario 2 (from netauto:
-`./collect.py all -o /root/scenario1`), your intent file for Part C, the RESTCONF requests you
-used, and a short explanation of your design choices (addressing, root bridges, summarisation,
-where DHCP runs). Hand in the GNS3 project with **File → Export portable project**.
+`./collect.py all -o /root/scenario1`, then `… -o /root/scenario2`), your intent file for Part C,
+the RESTCONF requests you used, and a short explanation of your design choices (addressing, root
+bridges, which routing protocol and how you summarised, where DHCP runs). `collect.py` also saves
+the **DHCP server and relay configuration** (and the active leases) of the devices where you
+configured them. Hand in the GNS3 project with **File → Export portable project**.
+
+> Lab built before 14 Nov 2026? Your netauto still has the old `collect.py` (without DHCP).
+> Update it from the lab kit folder on your computer (after `git pull`):
+> `python tools/cgr_lab.py put <project-name> automation/collect.py --path /root/cgr/collect.py`
+> and run it on netauto as `python3 collect.py all -o /root/scenario1`.

@@ -81,9 +81,12 @@ docker buildx build --platform linux/amd64,linux/arm64 -f images/netauto/Dockerf
 Solutions (separate instructor package, not in this repository): `lab02-ospf/` (FRR files) and
 `lab04-bgp/intent.yml` (cgr-device intent, deployable with `apply_intent.py` or RESTCONF).
 
-Things to keep in mind when grading: OSPF advertises addresses on `lo` as /32 host routes; a
-single-area design can only summarise with `area … range` on an ABR (or `summary-address` for
-redistributed routes).
+Things to keep in mind when grading: OSPF advertises addresses on `lo` as /32 host routes. In
+Lab 01 students use **one** IGP (OSPF or IS-IS); the summary of the VLAN networks is `area 1 range`
+on the distribution switches as ABRs (OSPF), or a `blackhole` static redistributed into level 2
+(IS-IS); `summary-address` on redistributed connected routes also works in OSPF (type-5 route).
+The DHCP server may run on any device. In this FRR build an L1-2 router does not leak L1 prefixes
+into L2 (Lab 03, part B: pc3 cannot reach pc4); students who report this are right.
 
 ## What was verified (GNS3 server 2.2.61 on Linux, Docker, locally built images)
 

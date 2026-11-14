@@ -91,6 +91,10 @@ Useful show commands: `show ip route`, `show ip ospf database`, `show ip ospf in
 
 ## DHCP
 
+The DHCP server and relay are installed on **every** router and switch: run the server where you
+prefer, and a relay on each switch that holds a client VLAN's SVI if the server is elsewhere.
+`./collect.py` on netauto saves both configurations with each device's backup.
+
 **Server** (ISC dhcpd) — `/etc/dhcp/dhcpd.conf`:
 ```
 subnet 10.8.2.0 netmask 255.255.255.0 {
@@ -137,6 +141,17 @@ conf t
 write memory
 ```
 Show: `show isis neighbor`, `show isis database detail`, `show isis route`.
+
+Summarise into IS-IS (there is no `area … range`): on the router that owns the networks,
+keep the individual subnets out of IS-IS and announce the summary as a static route to nowhere:
+```
+conf t
+ ip route 10.8.2.0/23 blackhole
+ router isis CGR
+  redistribute ipv4 static level-2
+ end
+write memory
+```
 
 ## RESTCONF (every router/switch)
 
