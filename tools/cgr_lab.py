@@ -15,7 +15,8 @@ Keep the GNS3 GUI open while you use it.
 Connection settings (first match wins):
   1. --server / --user / --password options
   2. environment variables GNS3_SERVER, GNS3_USER, GNS3_PASSWORD
-  3. the GNS3 GUI's own gns3_server.conf (found automatically)
+  3. the GNS3 GUI's own gns3_server.conf (found automatically), or gns3_gui.conf
+     when the controller is not a local server (e.g. a GNS3 VM)
   4. http://127.0.0.1:3080 without authentication
 Lab-wide settings (container image names) live in tools/lab_settings.yml.
 
@@ -24,6 +25,7 @@ Only needs Python 3.8+ with the packages in tools/requirements.txt.
 import argparse
 import configparser
 import ipaddress
+import json
 import os
 import re
 import sys
@@ -81,37 +83,76 @@ def gns3_conf_candidates():
     else:
         base = home / ".config" / "GNS3"
     if base.exists():
-        # newest version folder first (e.g. 2.2)
+        # newest version folder first (e.g. 3.1, 2.2)
         for d in sorted([p for p in base.iterdir() if p.is_dir()], reverse=True):
+            names.append(d / "gns3_gui.conf")
             names.append(d / "gns3_server.conf")
+    names.append(base / "gns3_gui.conf")
     names.append(base / "gns3_server.conf")
     return names
 
 
+def _settings_from_conf(conf):
+    """{"server", "user", "password", "local"} from one GNS3 config file, or None.
+
+    gns3_server.conf is the local server's own INI config and holds the password that
+    server accepts. gns3_gui.conf is JSON and describes whichever controller the GUI is
+    connected to (a GNS3 VM, for instance).
+    """
+    local = conf.name == "gns3_server.conf"
+    user = password = None
+    if local:
+        cp = configparser.ConfigParser(interpolation=None)
+        try:
+            cp.read(conf, encoding="utf-8")
+        except configparser.Error:
+            return None
+        if "Server" not in cp:
+            return None
+        sec = cp["Server"]
+        host, port, proto = sec.get("host", "127.0.0.1"), sec.get("port", "3080"), "http"
+        if sec.get("auth", "false").lower() in ("true", "1", "yes"):
+            user = sec.get("user") or sec.get("username")
+            password = sec.get("password")
+    else:
+        try:
+            with open(conf, encoding="utf-8") as f:
+                ctrl = json.load(f).get("Controller")
+        except Exception:
+            return None
+        if not isinstance(ctrl, dict):
+            return None
+        host, port = ctrl.get("host", "127.0.0.1"), ctrl.get("port", "3080")
+        proto = ctrl.get("protocol", "http")
+        user, password = ctrl.get("username"), ctrl.get("password")
+    if host in ("0.0.0.0", "::", "", "localhost"):
+        host = "127.0.0.1"
+    return {"server": f"{proto}://{host}:{port}", "user": user,
+            "password": password, "local": local}
+
+
 def connection_settings(args):
-    server, user, password = args.server, args.user, args.password
-    server = server or os.environ.get("GNS3_SERVER")
-    user = user or os.environ.get("GNS3_USER")
-    password = password or os.environ.get("GNS3_PASSWORD")
+    server = args.server or os.environ.get("GNS3_SERVER")
+    user = args.user or os.environ.get("GNS3_USER")
+    password = args.password or os.environ.get("GNS3_PASSWORD")
+
     if not server or user is None:
-        for conf in gns3_conf_candidates():
-            if conf.exists():
-                cp = configparser.ConfigParser(interpolation=None)
-                try:
-                    cp.read(conf, encoding="utf-8")
-                except configparser.Error:
-                    continue
-                if "Server" in cp:
-                    sec = cp["Server"]
-                    host = sec.get("host", "127.0.0.1")
-                    if host in ("0.0.0.0", "::", ""):
-                        host = "127.0.0.1"
-                    port = sec.get("port", "3080")
-                    server = server or f"http://{host}:{port}"
-                    if sec.get("auth", "false").lower() in ("true", "1", "yes"):
-                        user = user or sec.get("user")
-                        password = password or sec.get("password")
-                    break
+        found = [s for s in (_settings_from_conf(c)
+                             for c in gns3_conf_candidates() if c.exists()) if s]
+        # A gns3_server.conf belongs to the server running on this machine. A
+        # gns3_gui.conf may belong to another GNS3 version installed side by side (and
+        # then carries that profile's password), so it is only a fallback -- for
+        # instance when the controller is a GNS3 VM rather than a local server.
+        chosen = next((s for s in found if s["local"]), None) \
+            or next((s for s in found if s.get("user")), None) \
+            or (found[0] if found else None)
+        if chosen:
+            server = server or chosen["server"]
+            if user is None:
+                user = chosen.get("user")
+            if password is None:
+                password = chosen.get("password")
+
     server = (server or "http://127.0.0.1:3080").rstrip("/")
     if not server.startswith("http"):
         server = "http://" + server
@@ -121,8 +162,8 @@ def connection_settings(args):
 # --------------------------------------------------------------------------- API
 class GNS3:
     def __init__(self, server, user=None, password=None):
-        self.base = server + "/v2"
         self.s = requests.Session()
+        self.base = server.rstrip("/") + "/v2"
         if user:
             self.s.auth = (user, password or "")
 
@@ -160,7 +201,10 @@ class GNS3:
 
     # helpers
     def compute_id(self, prefer=None):
-        comps = self.get("/computes")
+        try:
+            comps = self.get("/computes")
+        except Exception:
+            comps = []
         ids = {c["compute_id"]: c for c in comps if c.get("connected", True)}
         if prefer:
             if prefer in ids:
@@ -246,7 +290,7 @@ def node_spec(kind, name, data, settings, compute):
             "symbol": ":/symbols/classic/ethernet_switch.svg",
             "properties": {"ports_mapping": [
                 {"name": f"Ethernet{i}", "port_number": i, "type": "access", "vlan": 1,
-                 "ethertype": ""} for i in range(ports)]},
+                 "ethertype": "0x8100"} for i in range(ports)]},
         }
     if kind == "nat":
         return {"name": name, "node_type": "nat", "compute_id": compute, "properties": {}}
@@ -290,10 +334,14 @@ def mgmt_interfaces_file(ip, prefix):
 
 def cmd_check(api, args, settings):
     v = api.get("/version")
-    ok(f"GNS3 controller {v.get('version')} at {api.base}")
-    if not str(v.get("version", "")).startswith("2.2"):
+    ver_str = str(v.get("version", ""))
+    ok(f"GNS3 controller {ver_str} at {api.base}")
+    if not ver_str.startswith("2.2"):
         warn("These tools are written for GNS3 2.2.x. Other versions may not work.")
-    comps = api.get("/computes")
+    try:
+        comps = api.get("/computes")
+    except Exception:
+        comps = []
     for c in comps:
         state = "connected" if c.get("connected") else "NOT connected"
         cap = c.get("capabilities", {}) or {}

@@ -6,3 +6,4 @@ automation/backups/
 automation/out/
 .DS_Store
 automation/reports/
+.envrc
