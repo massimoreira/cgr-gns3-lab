@@ -91,6 +91,10 @@ Useful show commands: `show ip route`, `show ip ospf database`, `show ip ospf in
 
 ## DHCP
 
+The DHCP server and relay are installed on **every** router and switch: run the server where you
+prefer, and a relay on each switch that holds a client VLAN's SVI if the server is elsewhere.
+`./collect.py` on netauto saves both configurations with each device's backup.
+
 **Server** (ISC dhcpd) — `/etc/dhcp/dhcpd.conf`:
 ```
 subnet 10.8.2.0 netmask 255.255.255.0 {
@@ -138,6 +142,17 @@ write memory
 ```
 Show: `show isis neighbor`, `show isis database detail`, `show isis route`.
 
+Summarise into IS-IS (there is no `area … range`): on the router that owns the networks,
+keep the individual subnets out of IS-IS and announce the summary as a static route to nowhere:
+```
+conf t
+ ip route 10.8.2.0/23 blackhole
+ router isis CGR
+  redistribute ipv4 static level-2
+ end
+write memory
+```
+
 ## RESTCONF (every router/switch)
 
 `https://<eth0 address>/restconf`, user `cgr`, password `cgrlab`, YANG module `cgr-device`
@@ -155,6 +170,25 @@ curl -sk -u cgr:cgrlab -X DELETE "$R/svi=4"
 A write that would remove configuration typed by hand is refused with `409 resource-denied`.
 Keep it: `./apply_intent.py <file> --import <device>` on netauto (then push). Drop it: add
 `?force=true` to the URL.
+
+## EVPN-VXLAN (Lab 05)
+
+```
+show bgp summary                              # IPv4 (underlay) and L2VPN EVPN sessions
+show evpn vni                                 # VNIs: type L2/L3, VXLAN interface, remote VTEPs, VRF
+show evpn vni 10010                           # one VNI in detail (flood list = remote VTEPs)
+show bgp l2vpn evpn route type multicast      # type 3 (inclusive multicast): BUM flooding
+show bgp l2vpn evpn route type macip          # type 2: MAC / MAC+IP of the hosts
+show bgp l2vpn evpn route type prefix         # type 5: IP prefixes of the tenants
+show evpn mac vni 10010                       # local / remote MACs
+show evpn arp-cache vni 10010                 # neighbours known to EVPN (ARP suppression)
+show vrf ; show ip route vrf RED
+```
+```bash
+ip -d link show vni10010                      # VXLAN device: VNI, local VTEP, nolearning
+bridge vlan show ; bridge fdb show | grep vni # VLAN-aware bridge, MACs behind VXLAN tunnels
+ip route show vrf RED ; ip neigh show vrf RED
+```
 
 ## Linux hosts (UserUbuntu*, servers)
 
