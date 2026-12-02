@@ -1,0 +1,137 @@
+devices:
+  R1:
+    hostname: R1
+    loopback: [10.1.1.1/24]
+    interface:
+      - {name: swp1, description: "to R4 eBGP AS64600", mode: routed, address: [192.168.14.1/30]}
+      - {name: swp2, description: "to R2 iBGP", mode: routed, address: [10.1.102.1/29]}
+      - {name: swp3, description: "to R3 iBGP", mode: routed, address: [10.1.103.1/29]}
+    ospf:
+      router-id: 10.1.1.1
+      area: [{id: 0}]
+      interface:
+        - {name: lo, area: 0, passive: true}
+        - {name: swp2, area: 0}
+        - {name: swp3, area: 0}
+    bgp:
+      asn: 65500
+      router-id: 10.1.1.1
+      neighbor:
+        # eBGP with the Provider. LP 200 is what makes the whole Bank prefer R1-R4.
+        - {address: 192.168.14.2, remote-as: 64600, update-source: swp1,
+           local-preference-in: 200, description: "R4 Provider eBGP"}
+        # iBGP full mesh inside the Bank
+        - {address: 10.2.2.2, remote-as: internal, update-source: lo,
+           next-hop-self: true, description: "R2 iBGP"}
+        - {address: 10.3.3.3, remote-as: internal, update-source: lo,
+           next-hop-self: true, description: "R3 iBGP"}
+  R2:
+    hostname: R2
+    loopback: [10.2.2.2/24, 10.20.0.1/24, 10.20.1.1/24, 10.20.2.1/24, 10.20.3.1/24]
+    interface:
+      - {name: swp2, description: "to R1 iBGP", mode: routed, address: [10.1.102.2/29]}
+      - {name: swp4, description: "to R3 iBGP", mode: routed, address: [10.1.203.2/29]}
+    ospf:
+      router-id: 10.2.2.2
+      area: [{id: 0}]
+      interface:
+        - {name: lo, area: 0, passive: true}
+        - {name: swp2, area: 0}
+        - {name: swp4, area: 0}
+    bgp:
+      asn: 65500
+      router-id: 10.2.2.2
+      network: [10.20.0.0/24, 10.20.1.0/24, 10.20.2.0/24, 10.20.3.0/24]
+      aggregate: [{prefix: 10.20.0.0/22, summary-only: true}]
+      neighbor:
+        - {address: 10.1.1.1, remote-as: internal, update-source: lo, description: "R1 iBGP"}
+        - {address: 10.3.3.3, remote-as: internal, update-source: lo, description: "R3 iBGP"}
+  R3:
+    hostname: R3
+    loopback: [10.3.3.3/24]
+    interface:
+      - {name: swp1, description: "to R1 iBGP", mode: routed, address: [10.1.103.3/29]}
+      - {name: swp3, description: "to R4 eBGP AS64600", mode: routed, address: [192.168.34.1/30]}
+      - {name: swp4, description: "to R2 iBGP", mode: routed, address: [10.1.203.3/29]}
+    ospf:
+      router-id: 10.3.3.3
+      area: [{id: 0}]
+      interface:
+        - {name: lo, area: 0, passive: true}
+        - {name: swp1, area: 0}
+        - {name: swp4, area: 0}
+    bgp:
+      asn: 65500
+      router-id: 10.3.3.3
+      neighbor:
+        - {address: 192.168.34.2, remote-as: 64600, update-source: swp3, description: "R4 Provider eBGP"}
+        - {address: 10.1.1.1, remote-as: internal, update-source: lo,
+           next-hop-self: true, description: "R1 iBGP"}
+        - {address: 10.2.2.2, remote-as: internal, update-source: lo,
+           next-hop-self: true, description: "R2 iBGP"}
+  R4:
+    hostname: R4
+    loopback: [10.4.4.4/24]
+    interface:
+      - {name: swp1, description: "to R1 eBGP AS65500", mode: routed, address: [192.168.14.2/30]}
+      - {name: swp2, description: "to R5 iBGP", mode: routed, address: [10.1.45.4/29]}
+      - {name: swp3, description: "to R3 eBGP AS65500", mode: routed, address: [192.168.34.2/30]}
+      - {name: swp4, description: "to R6 iBGP", mode: routed, address: [10.1.46.4/29]}
+    ospf:
+      router-id: 10.4.4.4
+      area: [{id: 0}]
+      interface:
+        - {name: lo, area: 0, passive: true}
+        - {name: swp2, area: 0}
+        - {name: swp4, area: 0}
+    bgp:
+      asn: 64600
+      router-id: 10.4.4.4
+      neighbor:
+        - {address: 192.168.14.1, remote-as: 65500, update-source: swp1, description: "R1 Bank eBGP"}
+        - {address: 192.168.34.1, remote-as: 65500, update-source: swp3,
+           local-preference-in: 200, description: "R3 Bank eBGP"}
+        - {address: 10.5.5.5, remote-as: internal, update-source: lo,
+           next-hop-self: true, description: "R5 iBGP"}
+        - {address: 10.6.6.6, remote-as: internal, update-source: lo,
+           next-hop-self: true, description: "R6 iBGP"}
+  R5:
+    hostname: R5
+    loopback: [10.5.5.5/24, 172.16.0.1/22, 172.16.4.1/22, 172.16.8.1/22, 172.16.12.1/22]
+    interface:
+      - {name: swp1, description: "to R6 iBGP", mode: routed, address: [10.1.56.5/29]}
+      - {name: swp2, description: "to R4 iBGP", mode: routed, address: [10.1.45.5/29]}
+    ospf:
+      router-id: 10.5.5.5
+      area: [{id: 0}]
+      interface:
+        - {name: lo, area: 0, passive: true}
+        - {name: swp1, area: 0}
+        - {name: swp2, area: 0}
+    bgp:
+      asn: 64600
+      router-id: 10.5.5.5
+      network: [172.16.0.0/22, 172.16.4.0/22, 172.16.8.0/22, 172.16.12.0/22]
+      aggregate: [{prefix: 172.16.0.0/20, summary-only: true}]
+      neighbor:
+        - {address: 10.4.4.4, remote-as: internal, update-source: lo, description: "R4 iBGP"}
+        - {address: 10.6.6.6, remote-as: internal, update-source: lo, description: "R6 iBGP"}
+  R6:
+    hostname: R6
+    loopback: [10.6.6.6/24]
+    interface:
+      - {name: swp1, description: "to R5 iBGP", mode: routed, address: [10.1.56.6/29]}
+      - {name: swp4, description: "to R4 iBGP", mode: routed, address: [10.1.46.6/29]}
+    ospf:
+      router-id: 10.6.6.6
+      area: [{id: 0}]
+      interface:
+        - {name: lo, area: 0, passive: true}
+        - {name: swp1, area: 0}
+        - {name: swp4, area: 0}
+    bgp:
+      asn: 64600
+      router-id: 10.6.6.6
+      neighbor:
+        - {address: 10.4.4.4, remote-as: internal, update-source: lo, description: "R4 iBGP"}
+        - {address: 10.5.5.5, remote-as: internal, update-source: lo, description: "R5 iBGP"}
