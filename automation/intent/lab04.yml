@@ -62,7 +62,8 @@ devices:
       asn: 65500
       router-id: 10.3.3.3
       neighbor:
-        - {address: 192.168.34.2, remote-as: 64600, update-source: swp3, description: "R4 Provider eBGP"}
+        - {address: 192.168.34.2, remote-as: 64600, update-source: swp3,
+           as-path-prepend-out: 3, description: "R4 Provider eBGP"}
         - {address: 10.1.1.1, remote-as: internal, update-source: lo,
            next-hop-self: true, description: "R1 iBGP"}
         - {address: 10.2.2.2, remote-as: internal, update-source: lo,
