@@ -17,17 +17,15 @@ devices:
       asn: 65500
       router-id: 10.1.1.1
       neighbor:
-        # eBGP with the Provider. LP 200 is what makes the whole Bank prefer R1-R4.
         - {address: 192.168.14.2, remote-as: 64600, update-source: swp1,
            local-preference-in: 200, description: "R4 Provider eBGP"}
-        # iBGP full mesh inside the Bank
         - {address: 10.2.2.2, remote-as: internal, update-source: lo,
            next-hop-self: true, description: "R2 iBGP"}
         - {address: 10.3.3.3, remote-as: internal, update-source: lo,
            next-hop-self: true, description: "R3 iBGP"}
   R2:
     hostname: R2
-    loopback: [10.2.2.2/24, 10.20.0.1/24, 10.20.1.1/24, 10.20.2.1/24, 10.20.3.1/24]
+    loopback: [10.2.2.2/24, 10.20.0.1/24, 10.20.1.1/24, 10.20.2.1/24, 10.20.3.1/24, 10.20.4.1/24, 10.20.5.1/24, 10.20.6.1/24, 10.20.7.1/24]
     interface:
       - {name: swp2, description: "to R1 iBGP", mode: routed, address: [10.1.102.2/29]}
       - {name: swp4, description: "to R3 iBGP", mode: routed, address: [10.1.203.2/29]}
@@ -41,8 +39,8 @@ devices:
     bgp:
       asn: 65500
       router-id: 10.2.2.2
-      network: [10.20.0.0/24, 10.20.1.0/24, 10.20.2.0/24, 10.20.3.0/24]
-      aggregate: [{prefix: 10.20.0.0/22, summary-only: true}]
+      network: [10.20.0.0/24, 10.20.1.0/24, 10.20.2.0/24, 10.20.3.0/24, 10.20.4.0/24, 10.20.5.0/24, 10.20.6.0/24, 10.20.7.0/24]
+      aggregate: [{prefix: 10.20.0.0/21, summary-only: true}]
       neighbor:
         - {address: 10.1.1.1, remote-as: internal, update-source: lo, description: "R1 iBGP"}
         - {address: 10.3.3.3, remote-as: internal, update-source: lo, description: "R3 iBGP"}
