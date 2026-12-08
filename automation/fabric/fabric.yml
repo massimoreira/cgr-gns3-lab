@@ -10,8 +10,12 @@ tenants:
     l3vlan: 4001         # local VLAN that carries that VNI on each leaf
     networks:
       - {vlan: 10, vni: 10010, gateway: 192.168.10.1/24}
-      # TODO: the second RED network (statement, Table 2)
-  # TODO: tenant BLUE
+      - {vlan: 20, vni: 10020, gateway: 192.168.20.1/24}
+  BLUE:
+    l3vni: 5002
+    l3vlan: 4002
+    networks:
+      - {vlan: 30, vni: 10030, gateway: 192.168.10.1/24}
 
 spines:
   spine1: {asn: 65000, loopback: 10.0.0.1}
@@ -26,5 +30,29 @@ leaves:
       - {port: swp2, peer: spine2, peer_port: swp1, address: 10.2.1.1/31}
     access:                      # host ports: untagged, one VLAN each
       - {port: swp3, vlan: 10}   # h1
-      # TODO: h5
-  # TODO: leaf2, leaf3, leaf4
+      - {port: swp4, vlan: 30}   # h5
+  leaf2:
+    asn: 65102
+    loopback: 10.0.0.12          # also the leaf's VTEP address
+    uplinks:                     # port, spine, the spine's port, this side's /31
+      - {port: swp1, peer: spine1, peer_port: swp2, address: 10.1.2.1/31}
+      - {port: swp2, peer: spine2, peer_port: swp2, address: 10.2.2.1/31}
+    access:                      # host ports: untagged, one VLAN each
+      - {port: swp3, vlan: 20}   # h2
+  leaf3:
+    asn: 65103
+    loopback: 10.0.0.13          # also the leaf's VTEP address
+    uplinks:                     # port, spine, the spine's port, this side's /31
+      - {port: swp1, peer: spine1, peer_port: swp3, address: 10.1.3.1/31}
+      - {port: swp2, peer: spine2, peer_port: swp3, address: 10.2.3.1/31}
+    access:                      # host ports: untagged, one VLAN each
+      - {port: swp3, vlan: 10}   # h3
+  leaf4:
+    asn: 65104
+    loopback: 10.0.0.14          # also the leaf's VTEP address
+    uplinks:                     # port, spine, the spine's port, this side's /31
+      - {port: swp1, peer: spine1, peer_port: swp4, address: 10.1.4.1/31}
+      - {port: swp2, peer: spine2, peer_port: swp4, address: 10.2.4.1/31}
+    access:                      # host ports: untagged, one VLAN each
+      - {port: swp3, vlan: 20}   # h4
+      - {port: swp4, vlan: 30}   # h6

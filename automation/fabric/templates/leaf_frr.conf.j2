@@ -3,7 +3,12 @@ hostname {{ name }}
 log syslog informational
 service integrated-vtysh-config
 !
-{# TODO: map each tenant's VRF to its L3VNI:   vrf RED / vni 5001 / exit-vrf #}
+{% for t, td in tenants.items() %}
+vrf {{ t }}
+ vni {{ td.l3vni }}
+exit-vrf
+{% endfor %}
+!
 router bgp {{ node.asn }}
  bgp router-id {{ node.loopback }}
  neighbor SPINES peer-group
@@ -16,9 +21,22 @@ router bgp {{ node.asn }}
  address-family ipv4 unicast
   network {{ node.loopback }}/32
  exit-address-family
- {# TODO: address-family l2vpn evpn - activate the spines and advertise the local VNIs #}
+ !
+ address-family l2vpn evpn
+  neighbor SPINES activate
+  advertise-all-vni
+ exit-address-family
 exit
 !
-{# TODO: one BGP instance per tenant VRF (router bgp ASN vrf RED) that advertises the VRF's
-   connected networks in EVPN (address-family ipv4 unicast + address-family l2vpn evpn) #}
+{% for t in tenants %}
+router bgp {{ node.asn }} vrf {{ t }}
+ address-family ipv4 unicast
+  redistribute connected
+ exit-address-family
+ address-family l2vpn evpn
+  advertise ipv4 unicast
+ exit-address-family
+exit 
+{% endfor %}
+!
 end
