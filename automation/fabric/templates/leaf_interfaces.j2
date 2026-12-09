@@ -19,13 +19,52 @@ iface {{ a.port }}
     bridge-access {{ a.vlan }}
 
 {% endfor %}
-{# ---- TODO: the overlay. ifupdown2 stanzas you will need (see the statement, Section 4):
-   * one VRF per tenant:                 iface RED / vrf-table auto
-   * one VXLAN interface per VNI (the L2VNIs of the local networks and the L3VNI of each
-     local tenant):                      vxlan-id, vxlan-local-tunnelip, bridge-access,
-                                         bridge-learning off, bridge-arp-nd-suppress on (L2VNIs)
-   * one VLAN-aware bridge with the access ports and the VXLAN interfaces:
-                                         bridge-vlan-aware yes, bridge-ports, bridge-vids, bridge-stp off
-   * the SVIs: the anycast gateway of each local network (address, hwaddress, arp-accept on,
-     vrf) and the SVI of each tenant's L3VNI VLAN (vrf only):  vlan-id, vlan-raw-device bridge
-#}
+{% for t, td in tenants.items() %}
+auto {{ t }}
+iface {{ t }}
+    vrf-table auto
+
+auto vni{{ td.l3vni }}
+iface vni{{ td.l3vni }}
+    vxlan-id {{ td.l3vni }}
+    bridge-access {{ td.l3vlan }}
+    vxlan-local-tunnelip {{ node.loopback }}
+    bridge-learning off
+
+{% endfor %}
+{% for n in networks %}
+auto vni{{ n.vni }}
+iface vni{{ n.vni }}
+    vxlan-id {{ n.vni }}
+    vxlan-local-tunnelip {{ node.loopback }}
+    bridge-access {{ n.vlan }}
+    bridge-learning off
+    bridge-arp-nd-suppress on
+
+{% endfor %}
+auto bridge
+iface bridge
+    bridge-vlan-aware yes
+    bridge-ports{% for a in node.access %} {{ a.port }}{% endfor %}{% for n in networks %} vni{{ n.vni }}{% endfor %}{% for td in tenants.values() %} vni{{ td.l3vni }}{% endfor %}{{ '' }}
+    bridge-vids{% for a in node.access %} {{ a.vlan }}{% endfor %}{% for td in tenants.values() %} {{ td.l3vlan }}{% endfor %}{{ '' }}
+    bridge-stp off
+
+{% for t, td in tenants.items() %}
+auto vlan{{ td.l3vlan }}
+iface vlan{{ td.l3vlan }}
+    vlan-id {{ td.l3vlan }}
+    vlan-raw-device bridge
+    vrf {{ t }}
+
+{% endfor %}
+{% for n in networks %}
+auto vlan{{ n.vlan }}
+iface vlan{{ n.vlan }}
+    vlan-id {{ n.vlan }}
+    vlan-raw-device bridge
+    address {{ n.gateway }}
+    hwaddress {{ fabric.anycast_gateway_mac }}
+    arp-accept on
+    vrf {{ n.tenant }}
+
+{% endfor %}
