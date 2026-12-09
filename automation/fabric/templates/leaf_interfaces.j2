@@ -19,6 +19,7 @@ iface {{ a.port }}
     bridge-access {{ a.vlan }}
 
 {% endfor %}
+{# ---- VRF tables and Layer3 VNI config #}
 {% for t, td in tenants.items() %}
 auto {{ t }}
 iface {{ t }}
@@ -32,6 +33,7 @@ iface vni{{ td.l3vni }}
     bridge-learning off
 
 {% endfor %}
+{# ---- Layer2 VNI config #}
 {% for n in networks %}
 auto vni{{ n.vni }}
 iface vni{{ n.vni }}
@@ -42,6 +44,7 @@ iface vni{{ n.vni }}
     bridge-arp-nd-suppress on
 
 {% endfor %}
+{# ---- bridge config (ports = VNIs, hosts; also VLANs) #}
 auto bridge
 iface bridge
     bridge-vlan-aware yes
@@ -49,6 +52,7 @@ iface bridge
     bridge-vids{% for a in node.access %} {{ a.vlan }}{% endfor %}{% for td in tenants.values() %} {{ td.l3vlan }}{% endfor %}{{ '' }}
     bridge-stp off
 
+{# ---- Layer3 VLAN configs #}
 {% for t, td in tenants.items() %}
 auto vlan{{ td.l3vlan }}
 iface vlan{{ td.l3vlan }}
@@ -57,6 +61,7 @@ iface vlan{{ td.l3vlan }}
     vrf {{ t }}
 
 {% endfor %}
+{# ---- Layer2 VLAN configs #}
 {% for n in networks %}
 auto vlan{{ n.vlan }}
 iface vlan{{ n.vlan }}
